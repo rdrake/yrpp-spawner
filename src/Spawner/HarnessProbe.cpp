@@ -737,11 +737,12 @@ namespace
 						}
 					}
 				}
-				else if (std::strcmp(buf, "attack") == 0 || std::strcmp(buf, "capture") == 0)
+				else if (std::strcmp(buf, "attack") == 0 || std::strcmp(buf, "capture") == 0 || std::strcmp(buf, "enter") == 0)
 				{
 					// `capture` shares every line but the Mission (Capture, its
 					// object in dest) and the ack, `capture-queued`.
 					const bool capture = buf[0] == 'c';
+					const bool enter = buf[0] == 'e';
 					// The third state-mutating verb, gated identically to move
 					// and spawn (single-player only - HarnessOrders.h). Same
 					// convention: every non-Ok outcome is a terminal
@@ -772,17 +773,20 @@ namespace
 					if (!argsOk)
 					{
 						acked = WriteAck(id, "rejected",
-							capture ? "missing-capture-args" : "missing-attack-args",
+							capture ? "missing-capture-args" : enter ? "missing-enter-args" : "missing-attack-args",
 							requestedFrame, frame);
 					}
 					else
 					{
 						const OrderResult result = capture
 							? HarnessOrders::Capture(uid, targetUid)
+							: enter ? HarnessOrders::Enter(uid, targetUid)
 							: HarnessOrders::Attack(uid, targetUid);
 						acked = WriteAck(id,
 							result == OrderResult::Ok ? "executed" : "rejected",
-							capture ? HarnessOrders::CaptureReason(result) : HarnessOrders::AttackReason(result),
+							capture ? HarnessOrders::CaptureReason(result)
+								: enter ? HarnessOrders::EnterReason(result)
+								: HarnessOrders::AttackReason(result),
 							requestedFrame, frame);
 					}
 				}
