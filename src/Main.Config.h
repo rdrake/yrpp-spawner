@@ -38,6 +38,9 @@ public:
 	int SyncDumpArchiveLevel;
 	char SyncDumpFastPrint[8];
 	char AstarDumpMode[8];
+	int AstarDumpFrameMin;
+	int AstarDumpFrameMax;
+	int AstarDumpUnit;
 	char CellDumpFrames[128];
 	bool DamageDump;
 	bool RngDump;
@@ -90,6 +93,9 @@ public:
 		, SyncDumpArchiveLevel { 6 }
 		, SyncDumpFastPrint { "no" }
 		, AstarDumpMode { "no" }
+		, AstarDumpFrameMin { 0 }
+		, AstarDumpFrameMax { -1 }
+		, AstarDumpUnit { 0 }
 		, CellDumpFrames { "" }
 		, DamageDump { false }
 		, RngDump { false }

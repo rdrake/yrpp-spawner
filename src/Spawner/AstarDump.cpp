@@ -34,10 +34,14 @@
 
 bool AstarDump::Enable = false;
 AstarDump::Mode AstarDump::CaptureMode = AstarDump::Mode::Disabled;
+int AstarDump::WindowFrameMin = 0;
+int AstarDump::WindowFrameMax = -1;
+uint32_t AstarDump::WindowUnitId = 0;
 
 namespace
 {
 	constexpr char DumpDir[] = "ASTARDUMP";
+	int armSeq = 0;
 
 	// DLL-owned static storage - never grows, never allocates from the game
 	// pool. Zero-initialized at load time.
@@ -83,6 +87,8 @@ AstarDump::Record* AstarDump::Arm(int frame, uint32_t unitId, int startX, int st
 	std::memset(record, 0, sizeof(Record));
 
 	record->InUse = true;
+	record->Seq = armSeq++;
+	record->FinalLen = -1;
 	record->Frame = frame;
 	record->UnitId = unitId;
 	record->StartX = startX;
@@ -186,10 +192,39 @@ void AstarDump::AppendCostGridCell(Record* record, int x, int y, int cost, int f
 
 namespace
 {
+	void WriteIdList(FILE* pFile, const char* key, const int* ids, int count)
+	{
+		fprintf(pFile, "%s=", key);
+		for (int i = 0; i < count; ++i)
+			fprintf(pFile, "%s%d", (i == 0) ? "" : ",", ids[i]);
+		fprintf(pFile, "\n");
+	}
+
+	// Window mode's extra keys. Every other mode keeps the original record
+	// byte for byte, so astar_dump.rs reads its files unchanged.
+	void WriteWindowKeys(FILE* pFile, const AstarDump::Record& record)
+	{
+		fprintf(pFile, "SEQ=%d\n", record.Seq);
+		WriteIdList(pFile, "COARSE_PATH_L1", record.UpperCoarsePath[0], record.UpperCoarsePathCount[0]);
+		WriteIdList(pFile, "COARSE_PATH_L2", record.UpperCoarsePath[1], record.UpperCoarsePathCount[1]);
+
+		fprintf(pFile, "COSTGRID_NEAR=");
+		for (int i = 0; i < record.CostGridCount; ++i)
+			fprintf(pFile, "%s%d", (i == 0) ? "" : ",", record.CostGridNear[i]);
+		fprintf(pFile, "\n");
+
+		fprintf(pFile, "FINAL_LEN=%d\n", record.FinalLen);
+		WriteIdList(pFile, "FINAL_CODES", record.FinalCodes, record.FinalCodesCount);
+	}
+
 	void WriteRecord(const AstarDump::Record& record)
 	{
+		const bool window = AstarDump::CaptureMode == AstarDump::Mode::Window;
 		char path[MAX_PATH];
-		sprintf(path, "%s\\ASTAR_%d_%u.TXT", DumpDir, record.Frame, record.UnitId);
+		if (window)
+			sprintf(path, "%s\\ASTAR_%d_%u_%d.TXT", DumpDir, record.Frame, record.UnitId, record.Seq);
+		else
+			sprintf(path, "%s\\ASTAR_%d_%u.TXT", DumpDir, record.Frame, record.UnitId);
 
 		FILE* pFile = fopen(path, "wt");
 		if (!pFile)
@@ -246,6 +281,8 @@ namespace
 		fprintf(pFile, "\n");
 
 		fprintf(pFile, "RAW_LEN=%d\n", record.RawCodesCount);
+		if (window)
+			WriteWindowKeys(pFile, record);
 		fprintf(pFile, "RESULT=%s\n", record.Result);
 
 		fclose(pFile);
@@ -387,6 +424,12 @@ DEFINE_HOOK(0x42C900, AStarClass_FindPath_AstarDumpEntry, 0x5)
 	case AstarDump::Mode::Infantry:
 		armThis = pFoot && pFoot->WhatAmI() == AbstractType::Infantry;
 		break;
+	case AstarDump::Mode::Window:
+		armThis = pFoot
+			&& Unsorted::CurrentFrame >= AstarDump::WindowFrameMin
+			&& Unsorted::CurrentFrame <= AstarDump::WindowFrameMax
+			&& (AstarDump::WindowUnitId == 0 || pFoot->UniqueID == AstarDump::WindowUnitId);
+		break;
 	case AstarDump::Mode::Disabled:
 	default:
 		armThis = false;
@@ -402,7 +445,8 @@ DEFINE_HOOK(0x42C900, AStarClass_FindPath_AstarDumpEntry, 0x5)
 	SpeedType speedType = SpeedType::None;
 	if (UnitTypeClass* pType = GetUnitTypeIfUnit(pFoot))
 		speedType = pType->SpeedType;
-	else if (AstarDump::CaptureMode == AstarDump::Mode::Infantry)
+	else if (AstarDump::CaptureMode == AstarDump::Mode::Infantry
+		|| AstarDump::CaptureMode == AstarDump::Mode::Window)
 		speedType = pFoot->GetTechnoType()->SpeedType;
 
 	AstarDump::Arm(frame, unitId, pStart->X, pStart->Y, pDest->X, pDest->Y,
@@ -478,6 +522,23 @@ DEFINE_HOOK(0x429A90, AStarClass_CoreSearch_AstarDumpAttempt, 0x5)
 	const unsigned short* coarse = reinterpret_cast<const unsigned short*>(astar + 0xbc);
 	for (int i = 0; i < coarseCount; ++i)
 		AstarDump::AppendCoarsePathId(record, coarse[i]);
+
+	if (AstarDump::CaptureMode == AstarDump::Mode::Window)
+	{
+		for (int level = 1; level < AstarDump::CoarseLevels; ++level)
+		{
+			int count = *reinterpret_cast<const int*>(astar + 0xc74 + level * 4);
+			if (count < 0)
+				count = 0;
+			if (count > AstarDump::MaxCoarsePathIds)
+				count = AstarDump::MaxCoarsePathIds;
+
+			const unsigned short* ids = reinterpret_cast<const unsigned short*>(astar + 0xbc + level * 1000);
+			for (int i = 0; i < count; ++i)
+				record->UpperCoarsePath[level - 1][i] = ids[i];
+			record->UpperCoarsePathCount[level - 1] = count;
+		}
+	}
 
 	return 0;
 }
@@ -566,6 +627,11 @@ DEFINE_HOOK(0x429F5A, AStarClass_CoreSearch_AstarDumpCostGrid, 0x6)
 	const int x = *reinterpret_cast<const unsigned short*>(cell + 0x24);
 	const int y = *reinterpret_cast<const unsigned short*>(cell + 0x26);
 	const int flags = static_cast<int>(*reinterpret_cast<const uint32_t*>(cell + 0x140));
+
+	// The byte the corridor gate reads at 0x429EB1 (the +0x122 near count);
+	// stored at the slot AppendCostGridCell is about to fill.
+	if (record->CostGridCount < AstarDump::MaxCostGridCells)
+		record->CostGridNear[record->CostGridCount] = *reinterpret_cast<const unsigned char*>(cell + 0x122);
 
 	AstarDump::AppendCostGridCell(record, x, y, costClass, flags);
 
@@ -779,8 +845,29 @@ DEFINE_HOOK(0x42CCC4, AStarClass_FindPath_AstarDumpExitNormal, 0x7)
 	if (!AstarDump::Enable)
 		return 0;
 
-	if (!AstarDump::Current())
+	AstarDump::Record* record = AstarDump::Current();
+	if (!record)
 		return 0;
+
+	// EAX is FindPath's return value here (0x42CCC0 `mov eax,[esp+0x18]`):
+	// NULL, or the PathFinderData whose +0x8 count smoothing pass 2
+	// rewrites (0x42BC90) and whose +0xc buffer the passes rewrite in place.
+	const uintptr_t pathData = R->EAX<uintptr_t>();
+	if (AstarDump::CaptureMode == AstarDump::Mode::Window && pathData)
+	{
+		record->FinalLen = *reinterpret_cast<const int*>(pathData + 0x8);
+		const int* buffer = *reinterpret_cast<const int* const*>(pathData + 0xc);
+
+		int count = record->FinalLen;
+		if (count < 0)
+			count = 0;
+		if (count > AstarDump::MaxRawCodes)
+			count = AstarDump::MaxRawCodes;
+
+		record->FinalCodesCount = 0;
+		for (int i = 0; buffer && i < count && buffer[i] != -1; ++i)
+			record->FinalCodes[record->FinalCodesCount++] = buffer[i];
+	}
 
 	FinalizeAndFlushCurrent();
 

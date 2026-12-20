@@ -67,6 +67,9 @@ void MainConfig::LoadFromINIFile()
 		this->SyncDumpArchiveLevel = pINI->ReadInteger(pOptionsSection, "SYNCDUMP.ArchiveLevel", this->SyncDumpArchiveLevel);
 		pINI->ReadString(pOptionsSection, "SYNCDUMP.FastPrint", this->SyncDumpFastPrint, this->SyncDumpFastPrint, sizeof(this->SyncDumpFastPrint));
 		pINI->ReadString(pOptionsSection, "ASTARDUMP", this->AstarDumpMode, this->AstarDumpMode, sizeof(this->AstarDumpMode));
+		this->AstarDumpFrameMin    = pINI->ReadInteger(pOptionsSection, "ASTARDUMP.FrameMin", this->AstarDumpFrameMin);
+		this->AstarDumpFrameMax    = pINI->ReadInteger(pOptionsSection, "ASTARDUMP.FrameMax", this->AstarDumpFrameMax);
+		this->AstarDumpUnit        = pINI->ReadInteger(pOptionsSection, "ASTARDUMP.Unit", this->AstarDumpUnit);
 		pINI->ReadString(pOptionsSection, "CELLDUMP.Frames", this->CellDumpFrames, this->CellDumpFrames, sizeof(this->CellDumpFrames));
 		this->DamageDump           = pINI->ReadBool(pOptionsSection, "DAMAGEDUMP", this->DamageDump);
 		this->RngDump              = pINI->ReadBool(pOptionsSection, "RNGDUMP", this->RngDump);
@@ -155,6 +158,16 @@ void MainConfig::ApplyStaticOptions()
 		AstarDump::Enable = true;
 		AstarDump::CaptureMode = AstarDump::Mode::Infantry;
 		Debug::Log("[AstarDump] Armed (mode=foot)\n");
+	}
+	else if (_stricmp(this->AstarDumpMode, "frames") == 0)
+	{
+		AstarDump::Enable = true;
+		AstarDump::CaptureMode = AstarDump::Mode::Window;
+		AstarDump::WindowFrameMin = this->AstarDumpFrameMin;
+		AstarDump::WindowFrameMax = this->AstarDumpFrameMax;
+		AstarDump::WindowUnitId = static_cast<uint32_t>(this->AstarDumpUnit);
+		Debug::Log("[AstarDump] Armed (mode=frames %d..%d unit=%d)\n",
+			this->AstarDumpFrameMin, this->AstarDumpFrameMax, this->AstarDumpUnit);
 	}
 	else
 	{
