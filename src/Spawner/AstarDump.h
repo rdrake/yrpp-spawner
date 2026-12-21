@@ -40,16 +40,23 @@ public:
 	// ASTARDUMP=all: enabled, captures every harvester FindPath.
 	// ASTARDUMP=foot: enabled, captures every InfantryClass FindPath (the value
 	// must fit MainConfig::AstarDumpMode, 7 chars).
+	// ASTARDUMP=frames: enabled, captures every FootClass FindPath whose frame
+	// lies in [ASTARDUMP.FrameMin, ASTARDUMP.FrameMax], any speed type, limited
+	// to one object when ASTARDUMP.Unit is a non-zero UniqueID.
 	enum class Mode
 	{
 		Disabled = 0,
 		Narrow = 1,
 		All = 2,
 		Infantry = 3,
+		Window = 4,
 	};
 
 	static bool Enable;
 	static Mode CaptureMode;
+	static int WindowFrameMin;
+	static int WindowFrameMax;
+	static uint32_t WindowUnitId;
 
 	// Fixed-capacity dimensions. DLL-owned static storage only - never grows,
 	// never allocates from the game pool. Overflow drops the offending
@@ -58,6 +65,9 @@ public:
 	static constexpr int MaxRawCodes = 256;
 	static constexpr int MaxCostGridCells = 4096;
 	static constexpr int MaxCoarsePathIds = 256;
+	// AStarClass holds one coarse path per hierarchy level: level n at
+	// +0xbc + n*1000 (u16 ids, 500 a level), its count at +0xc74 + n*4.
+	static constexpr int CoarseLevels = 3;
 	// Reserved for Task 13's SETTLE section; no storage allocated yet.
 	static constexpr int MaxSettleEntries = 8192;
 
@@ -73,6 +83,9 @@ public:
 	{
 		bool InUse;
 
+		// Arm() order since the DLL loaded; names the file in Window mode so two
+		// searches by one object in one frame do not overwrite each other.
+		int Seq;
 		int Frame;
 		uint32_t UnitId;
 		int StartX;
@@ -102,8 +115,22 @@ public:
 		int CoarsePath[MaxCoarsePathIds];
 		int CoarsePathCount;
 
+		// Levels 1 and 2 of the same attempt's coarse paths (level 0 is
+		// CoarsePath above). Window mode only.
+		int UpperCoarsePath[CoarseLevels - 1][MaxCoarsePathIds];
+		int UpperCoarsePathCount[CoarseLevels - 1];
+
 		CostGridCell CostGrid[MaxCostGridCells];
 		int CostGridCount;
+		// CellClass +0x122 of each COSTGRID cell, same order. Window mode only.
+		unsigned char CostGridNear[MaxCostGridCells];
+
+		// The path FindPath returns, after both smoothing passes (and 0x42ACF0
+		// when it runs): PathFinderData +0x8 and the codes at its +0xc buffer.
+		// Window mode only; FinalLen stays -1 for a NULL return.
+		int FinalLen;
+		int FinalCodes[MaxRawCodes];
+		int FinalCodesCount;
 
 		char Result[16];
 
