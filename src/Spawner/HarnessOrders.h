@@ -202,6 +202,13 @@ public:
 	// damaged vehicle over its own service depot. Same ack rule: QUEUED only.
 	static OrderResult Enter(unsigned int uid, unsigned int targetUid);
 
+	// `grind <uid> <grinder>`: a MegaMission with Mission::Eaten and the
+	// grinder in the DESTINATION slot - FootClass's click arm for Action 0xB
+	// (0x004d776f push 9, the grinder third), what UnitClass::MouseOverObject
+	// returns for a vehicle over a Grinding building. Enter (7) is refused
+	// there: UnitClass::CanEnterCell admits only Eaten. QUEUED only.
+	static OrderResult Grind(unsigned int uid, unsigned int targetUid);
+
 	// Phase 4: the single-target EventClass family - Sell, Repair, Deploy,
 	// Idle, Scatter, PowerOn and PowerOff. One shape for all seven: Type at
 	// +0, HouseIndex at +2, Frame at +3 and a 5-byte TargetClass at +7 - what
@@ -287,6 +294,7 @@ public:
 	static const char* AttackReason(OrderResult result);
 	static const char* CaptureReason(OrderResult result);
 	static const char* EnterReason(OrderResult result);
+	static const char* GrindReason(OrderResult result);
 
 private:
 	static OrderResult TargetMission(unsigned int uid, unsigned int targetUid, Mission mission);
