@@ -184,6 +184,9 @@ public:
 	// DAMAGEDUMP, or the sync dump), never from this ack.
 	static OrderResult Attack(unsigned int uid, unsigned int targetUid);
 
+	// Force-fire at the ground: the same event with a cell as its target.
+	static OrderResult AttackCell(unsigned int uid, int cellX, int cellY);
+
 	// `capture <uid> <target>`: a MegaMission with Mission::Capture and the
 	// target in the DESTINATION slot - what FootClass's click arm for Action 9
 	// queues (0x004d7731: ClickedMission(8, none, obj, none)), the action

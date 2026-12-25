@@ -758,6 +758,9 @@ namespace
 
 					unsigned int uid = 0;
 					unsigned int targetUid = 0;
+					int cellX = -1;
+					int cellY = -1;
+					bool atCell = false;
 					bool argsOk = true;
 
 					if (ReadKey(body, "uid", argBuf, sizeof(argBuf)))
@@ -767,6 +770,16 @@ namespace
 
 					if (ReadKey(body, "target", argBuf, sizeof(argBuf)))
 						targetUid = static_cast<unsigned int>(std::strtoul(argBuf, nullptr, 10));
+					else if (!capture && !enter && ReadKey(body, "x", argBuf, sizeof(argBuf)))
+					{
+						// `attack uid=.. x=.. y=..` is force-fire at the ground.
+						atCell = true;
+						cellX = std::atoi(argBuf);
+						if (ReadKey(body, "y", argBuf, sizeof(argBuf)))
+							cellY = std::atoi(argBuf);
+						else
+							argsOk = false;
+					}
 					else
 						argsOk = false;
 
@@ -781,6 +794,7 @@ namespace
 						const OrderResult result = capture
 							? HarnessOrders::Capture(uid, targetUid)
 							: enter ? HarnessOrders::Enter(uid, targetUid)
+							: atCell ? HarnessOrders::AttackCell(uid, cellX, cellY)
 							: HarnessOrders::Attack(uid, targetUid);
 						acked = WriteAck(id,
 							result == OrderResult::Ok ? "executed" : "rejected",
