@@ -138,6 +138,50 @@ OrderResult HarnessOrders::Attack(unsigned int uid, unsigned int targetUid)
 	return TargetMission(uid, targetUid, Mission::Attack);
 }
 
+OrderResult HarnessOrders::AttackCell(unsigned int uid, int cellX, int cellY)
+{
+	if (!IsSinglePlayer())
+	{
+		Debug::Log("[HarnessOrders] Refusing attack on a cell: GameMode=%d is not SP\n",
+			static_cast<int>(SessionClass::Instance.GameMode));
+		return OrderResult::NotSinglePlayer;
+	}
+
+	if (cellX < 0 || cellY < 0)
+		return OrderResult::BadCell;
+
+	HouseClass* pPlayer = HouseClass::CurrentPlayer;
+	if (!pPlayer)
+		return OrderResult::NoPlayerHouse;
+
+	TechnoClass* pAttacker = ResolveLive(uid);
+	if (!pAttacker)
+		return OrderResult::AttackerExpired;
+
+	const CellStruct cell { static_cast<short>(cellX), static_cast<short>(cellY) };
+
+	const TargetClass src { static_cast<AbstractClass*>(pAttacker) };
+	const TargetClass target { cell };
+	const TargetClass none {};
+
+	// The click arm at 0x4D80E9 sends (Attack, cell, null, null).
+	const EventClass event(
+		pPlayer->ArrayIndex,
+		src,
+		Mission::Attack,
+		target,
+		none,
+		none);
+
+	if (!EventClass::OutList.Add(event))
+	{
+		Debug::Log("[HarnessOrders] OutList full; attack on a cell for uid=%u DROPPED\n", uid);
+		return OrderResult::QueueFull;
+	}
+
+	return OrderResult::Ok;
+}
+
 OrderResult HarnessOrders::Capture(unsigned int uid, unsigned int targetUid)
 {
 	return TargetMission(uid, targetUid, Mission::Capture);
