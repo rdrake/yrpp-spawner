@@ -129,6 +129,8 @@ const char* HarnessOrders::ResultReason(OrderResult result)
 	case OrderResult::BadCell:         return "bad-cell";
 	case OrderResult::AttackerExpired: return "attacker-expired";
 	case OrderResult::SelfTarget:      return "self-target";
+	case OrderResult::CannotAttackMove: return "cannot-attack-move";
+	case OrderResult::NotPlanning:     return "not-planning";
 	}
 	return "unknown";
 }
@@ -805,6 +807,274 @@ OrderResult HarnessOrders::GuardCell(unsigned int uid, int cellX, int cellY)
 	const CellStruct cell { static_cast<short>(cellX), static_cast<short>(cellY) };
 	const TargetClass target { cell };
 	return QueueAreaGuard(pPlayer, pTechno, target);
+}
+
+namespace
+{
+	OrderResult QueueMega(HouseClass* pPlayer, TechnoClass* pTechno, Mission mission,
+		const TargetClass& target, const TargetClass& dest, bool planning, const char* what)
+	{
+		const TargetClass src { static_cast<AbstractClass*>(pTechno) };
+		const TargetClass none {};
+		EventClass event(pPlayer->ArrayIndex, src, mission, target, dest, none);
+		event.IsExecuted = false;
+		event.MegaMission.IsPlanningEvent = planning;
+
+		if (!EventClass::OutList.Add(event))
+		{
+			Debug::Log("[HarnessOrders] OutList full; %s for uid=%u DROPPED\n", what, pTechno->UniqueID);
+			return OrderResult::QueueFull;
+		}
+
+		return OrderResult::Ok;
+	}
+
+	OrderResult QueuePair(HouseClass* pPlayer, EventType type, const TargetClass& first, const TargetClass& second)
+	{
+		EventClass event(pPlayer->ArrayIndex, type, first, second);
+		event.IsExecuted = false;
+		if (!EventClass::OutList.Add(event))
+		{
+			Debug::Log("[HarnessOrders] OutList full; event type=%d DROPPED\n", static_cast<int>(type));
+			return OrderResult::QueueFull;
+		}
+
+		return OrderResult::Ok;
+	}
+
+	OrderResult QueueSingle(HouseClass* pPlayer, EventType type, const TargetClass& target)
+	{
+		// The (house, type) constructor and the payload write 0x4C65E0 makes,
+		// as TargetEvent does.
+		EventClass event(pPlayer->ArrayIndex, type);
+		event.IsExecuted = false;
+		event.Idle.Whom = target;
+		if (!EventClass::OutList.Add(event))
+		{
+			Debug::Log("[HarnessOrders] OutList full; event type=%d DROPPED\n", static_cast<int>(type));
+			return OrderResult::QueueFull;
+		}
+
+		return OrderResult::Ok;
+	}
+
+	bool PlanningModeOn()
+	{
+		return *reinterpret_cast<const bool*>(0xAC4CF4);
+	}
+
+	// The PlanningMode key's press and release (0x00536750 passes CL = 0;
+	// the sidebar button passes its own flag).
+	void PlanningButtonPress()
+	{
+		reinterpret_cast<void(__fastcall*)(bool)>(0x731A50)(false);
+	}
+
+	void PlanningButtonRelease()
+	{
+		reinterpret_cast<void(__fastcall*)(bool)>(0x731A70)(false);
+	}
+
+	// The shared front of every verb below: single-player, a player house,
+	// and the techno live when `uid` is not null.
+	OrderResult Front(HouseClass** ppPlayer, const unsigned int* uid, TechnoClass** ppTechno)
+	{
+		if (!IsSinglePlayer())
+			return OrderResult::NotSinglePlayer;
+
+		*ppPlayer = HouseClass::CurrentPlayer;
+		if (!*ppPlayer)
+			return OrderResult::NoPlayerHouse;
+
+		if (uid)
+		{
+			*ppTechno = ResolveLive(*uid);
+			if (!*ppTechno)
+				return OrderResult::AttackerExpired;
+		}
+
+		return OrderResult::Ok;
+	}
+
+	OrderResult CellTarget(int cellX, int cellY, TargetClass* out)
+	{
+		if (cellX < 0 || cellY < 0)
+			return OrderResult::BadCell;
+
+		const CellStruct cell { static_cast<short>(cellX), static_cast<short>(cellY) };
+		*out = TargetClass { cell };
+		return OrderResult::Ok;
+	}
+
+	OrderResult ObjectTarget(unsigned int uid, unsigned int targetUid, TargetClass* out)
+	{
+		if (uid == targetUid)
+			return OrderResult::SelfTarget;
+
+		TechnoClass* pTarget = ResolveLive(targetUid);
+		if (!pTarget)
+			return OrderResult::TargetExpired;
+
+		*out = TargetClass { static_cast<AbstractClass*>(pTarget) };
+		return OrderResult::Ok;
+	}
+}
+
+OrderResult HarnessOrders::AttackMoveObject(unsigned int uid, unsigned int targetUid)
+{
+	HouseClass* pPlayer = nullptr;
+	TechnoClass* pTechno = nullptr;
+	OrderResult result = Front(&pPlayer, &uid, &pTechno);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass target {};
+	result = ObjectTarget(uid, targetUid, &target);
+	if (result != OrderResult::Ok)
+		return result;
+
+	if (!pTechno->CanAttackOnTheMove())
+		return OrderResult::CannotAttackMove;
+
+	return QueueMega(pPlayer, pTechno, Mission::AttackMove, target, TargetClass {},
+		false, "attack-move");
+}
+
+OrderResult HarnessOrders::AttackMoveCell(unsigned int uid, int cellX, int cellY)
+{
+	HouseClass* pPlayer = nullptr;
+	TechnoClass* pTechno = nullptr;
+	OrderResult result = Front(&pPlayer, &uid, &pTechno);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass dest {};
+	result = CellTarget(cellX, cellY, &dest);
+	if (result != OrderResult::Ok)
+		return result;
+
+	if (!pTechno->CanAttackOnTheMove())
+		return OrderResult::CannotAttackMove;
+
+	return QueueMega(pPlayer, pTechno, Mission::AttackMove, TargetClass {}, dest,
+		false, "attack-move");
+}
+
+OrderResult HarnessOrders::PlanCell(unsigned int uid, int cellX, int cellY)
+{
+	HouseClass* pPlayer = nullptr;
+	TechnoClass* pTechno = nullptr;
+	OrderResult result = Front(&pPlayer, &uid, &pTechno);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass dest {};
+	result = CellTarget(cellX, cellY, &dest);
+	if (result != OrderResult::Ok)
+		return result;
+
+	if (!PlanningModeOn())
+		PlanningButtonPress();
+
+	return QueueMega(pPlayer, pTechno, Mission::Move, TargetClass {}, dest,
+		true, "plan");
+}
+
+OrderResult HarnessOrders::PlanObject(unsigned int uid, unsigned int targetUid)
+{
+	HouseClass* pPlayer = nullptr;
+	TechnoClass* pTechno = nullptr;
+	OrderResult result = Front(&pPlayer, &uid, &pTechno);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass target {};
+	result = ObjectTarget(uid, targetUid, &target);
+	if (result != OrderResult::Ok)
+		return result;
+
+	if (!PlanningModeOn())
+		PlanningButtonPress();
+
+	return QueueMega(pPlayer, pTechno, Mission::Attack, target, TargetClass {},
+		true, "plan");
+}
+
+OrderResult HarnessOrders::PlanConnectCell(unsigned int uid, int cellX, int cellY)
+{
+	HouseClass* pPlayer = nullptr;
+	TechnoClass* pTechno = nullptr;
+	OrderResult result = Front(&pPlayer, &uid, &pTechno);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass node {};
+	result = CellTarget(cellX, cellY, &node);
+	if (result != OrderResult::Ok)
+		return result;
+
+	return QueuePair(pPlayer, EventType::PlanConnect, TargetClass { static_cast<AbstractClass*>(pTechno) }, node);
+}
+
+OrderResult HarnessOrders::PlanConnectObject(unsigned int uid, unsigned int targetUid)
+{
+	HouseClass* pPlayer = nullptr;
+	TechnoClass* pTechno = nullptr;
+	OrderResult result = Front(&pPlayer, &uid, &pTechno);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass node {};
+	result = ObjectTarget(uid, targetUid, &node);
+	if (result != OrderResult::Ok)
+		return result;
+
+	return QueuePair(pPlayer, EventType::PlanConnect, TargetClass { static_cast<AbstractClass*>(pTechno) }, node);
+}
+
+OrderResult HarnessOrders::PlanDeleteCell(int cellX, int cellY)
+{
+	HouseClass* pPlayer = nullptr;
+	OrderResult result = Front(&pPlayer, nullptr, nullptr);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TargetClass node {};
+	result = CellTarget(cellX, cellY, &node);
+	if (result != OrderResult::Ok)
+		return result;
+
+	return QueueSingle(pPlayer, EventType::PlanNodeDelete, node);
+}
+
+OrderResult HarnessOrders::PlanDeleteObject(unsigned int targetUid)
+{
+	HouseClass* pPlayer = nullptr;
+	OrderResult result = Front(&pPlayer, nullptr, nullptr);
+	if (result != OrderResult::Ok)
+		return result;
+
+	TechnoClass* pTarget = ResolveLive(targetUid);
+	if (!pTarget)
+		return OrderResult::TargetExpired;
+
+	const TargetClass node { static_cast<AbstractClass*>(pTarget) };
+
+	return QueueSingle(pPlayer, EventType::PlanNodeDelete, node);
+}
+
+OrderResult HarnessOrders::PlanCommit()
+{
+	HouseClass* pPlayer = nullptr;
+	OrderResult result = Front(&pPlayer, nullptr, nullptr);
+	if (result != OrderResult::Ok)
+		return result;
+
+	if (!PlanningModeOn())
+		return OrderResult::NotPlanning;
+
+	PlanningButtonRelease();
+	return OrderResult::Ok;
 }
 
 OrderResult HarnessOrders::Guard(unsigned int uid)
