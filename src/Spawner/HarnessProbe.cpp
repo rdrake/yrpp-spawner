@@ -1076,10 +1076,26 @@ namespace
 					else
 					{
 						const unsigned int uid = static_cast<unsigned int>(std::strtoul(argBuf, nullptr, 10));
-						const OrderResult result = HarnessOrders::Guard(uid);
+						OrderResult result;
+						const char* queued = "guard-queued";
+						if (ReadKey(body, "target", argBuf, sizeof(argBuf)))
+						{
+							queued = "guard-area-queued";
+							result = HarnessOrders::GuardObject(uid,
+								static_cast<unsigned int>(std::strtoul(argBuf, nullptr, 10)));
+						}
+						else if (ReadKey(body, "x", argBuf, sizeof(argBuf)))
+						{
+							queued = "guard-area-queued";
+							const int cellX = std::atoi(argBuf);
+							const int cellY = ReadKey(body, "y", argBuf, sizeof(argBuf)) ? std::atoi(argBuf) : -1;
+							result = HarnessOrders::GuardCell(uid, cellX, cellY);
+						}
+						else
+							result = HarnessOrders::Guard(uid);
 						acked = WriteAck(id,
 							result == OrderResult::Ok ? "executed" : "rejected",
-							result == OrderResult::Ok ? "guard-queued" : HarnessOrders::ResultReason(result),
+							result == OrderResult::Ok ? queued : HarnessOrders::ResultReason(result),
 							requestedFrame, frame);
 					}
 				}

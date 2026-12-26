@@ -744,6 +744,69 @@ OrderResult HarnessOrders::SellCell(int cellX, int cellY)
 	return OrderResult::Ok;
 }
 
+namespace
+{
+	OrderResult QueueAreaGuard(HouseClass* pPlayer, TechnoClass* pTechno, const TargetClass& target)
+	{
+		const TargetClass src { static_cast<AbstractClass*>(pTechno) };
+		const TargetClass none {};
+		const EventClass event(pPlayer->ArrayIndex, src, Mission::Area_Guard, target, none, none);
+
+		if (!EventClass::OutList.Add(event))
+		{
+			Debug::Log("[HarnessOrders] OutList full; area guard for uid=%u DROPPED\n", pTechno->UniqueID);
+			return OrderResult::QueueFull;
+		}
+
+		return OrderResult::Ok;
+	}
+}
+
+OrderResult HarnessOrders::GuardObject(unsigned int uid, unsigned int targetUid)
+{
+	if (!IsSinglePlayer())
+		return OrderResult::NotSinglePlayer;
+
+	HouseClass* pPlayer = HouseClass::CurrentPlayer;
+	if (!pPlayer)
+		return OrderResult::NoPlayerHouse;
+
+	if (uid == targetUid)
+		return OrderResult::SelfTarget;
+
+	TechnoClass* pTechno = ResolveLive(uid);
+	if (!pTechno)
+		return OrderResult::AttackerExpired;
+
+	TechnoClass* pTarget = ResolveLive(targetUid);
+	if (!pTarget)
+		return OrderResult::TargetExpired;
+
+	const TargetClass target { static_cast<AbstractClass*>(pTarget) };
+	return QueueAreaGuard(pPlayer, pTechno, target);
+}
+
+OrderResult HarnessOrders::GuardCell(unsigned int uid, int cellX, int cellY)
+{
+	if (!IsSinglePlayer())
+		return OrderResult::NotSinglePlayer;
+
+	if (cellX < 0 || cellY < 0)
+		return OrderResult::BadCell;
+
+	HouseClass* pPlayer = HouseClass::CurrentPlayer;
+	if (!pPlayer)
+		return OrderResult::NoPlayerHouse;
+
+	TechnoClass* pTechno = ResolveLive(uid);
+	if (!pTechno)
+		return OrderResult::AttackerExpired;
+
+	const CellStruct cell { static_cast<short>(cellX), static_cast<short>(cellY) };
+	const TargetClass target { cell };
+	return QueueAreaGuard(pPlayer, pTechno, target);
+}
+
 OrderResult HarnessOrders::Guard(unsigned int uid)
 {
 	if (!IsSinglePlayer())
