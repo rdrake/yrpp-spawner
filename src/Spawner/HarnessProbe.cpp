@@ -737,12 +737,14 @@ namespace
 						}
 					}
 				}
-				else if (std::strcmp(buf, "attack") == 0 || std::strcmp(buf, "capture") == 0 || std::strcmp(buf, "enter") == 0)
+				else if (std::strcmp(buf, "attack") == 0 || std::strcmp(buf, "capture") == 0 || std::strcmp(buf, "enter") == 0
+					|| std::strcmp(buf, "grind") == 0)
 				{
 					// `capture` shares every line but the Mission (Capture, its
 					// object in dest) and the ack, `capture-queued`.
 					const bool capture = buf[0] == 'c';
 					const bool enter = buf[0] == 'e';
+					const bool grind = buf[0] == 'g';
 					// The third state-mutating verb, gated identically to move
 					// and spawn (single-player only - HarnessOrders.h). Same
 					// convention: every non-Ok outcome is a terminal
@@ -770,7 +772,7 @@ namespace
 
 					if (ReadKey(body, "target", argBuf, sizeof(argBuf)))
 						targetUid = static_cast<unsigned int>(std::strtoul(argBuf, nullptr, 10));
-					else if (!capture && !enter && ReadKey(body, "x", argBuf, sizeof(argBuf)))
+					else if (!capture && !enter && !grind && ReadKey(body, "x", argBuf, sizeof(argBuf)))
 					{
 						// `attack uid=.. x=.. y=..` is force-fire at the ground.
 						atCell = true;
@@ -786,7 +788,8 @@ namespace
 					if (!argsOk)
 					{
 						acked = WriteAck(id, "rejected",
-							capture ? "missing-capture-args" : enter ? "missing-enter-args" : "missing-attack-args",
+							capture ? "missing-capture-args" : enter ? "missing-enter-args"
+								: grind ? "missing-grind-args" : "missing-attack-args",
 							requestedFrame, frame);
 					}
 					else
@@ -794,12 +797,14 @@ namespace
 						const OrderResult result = capture
 							? HarnessOrders::Capture(uid, targetUid)
 							: enter ? HarnessOrders::Enter(uid, targetUid)
+							: grind ? HarnessOrders::Grind(uid, targetUid)
 							: atCell ? HarnessOrders::AttackCell(uid, cellX, cellY)
 							: HarnessOrders::Attack(uid, targetUid);
 						acked = WriteAck(id,
 							result == OrderResult::Ok ? "executed" : "rejected",
 							capture ? HarnessOrders::CaptureReason(result)
 								: enter ? HarnessOrders::EnterReason(result)
+								: grind ? HarnessOrders::GrindReason(result)
 								: HarnessOrders::AttackReason(result),
 							requestedFrame, frame);
 					}

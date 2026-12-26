@@ -192,6 +192,11 @@ OrderResult HarnessOrders::Enter(unsigned int uid, unsigned int targetUid)
 	return TargetMission(uid, targetUid, Mission::Enter);
 }
 
+OrderResult HarnessOrders::Grind(unsigned int uid, unsigned int targetUid)
+{
+	return TargetMission(uid, targetUid, Mission::Eaten);
+}
+
 OrderResult HarnessOrders::TargetMission(unsigned int uid, unsigned int targetUid, Mission mission)
 {
 	if (!IsSinglePlayer())
@@ -241,7 +246,8 @@ OrderResult HarnessOrders::TargetMission(unsigned int uid, unsigned int targetUi
 	// Capture carries the object in `dest` with no target, as the click arm
 	// does. In `target` the engine attacks it instead (measured 2026-09-24,
 	// ratwo harness-garrison-probe pass 1).
-	const bool toDest = mission == Mission::Capture || mission == Mission::Enter;
+	const bool toDest = mission == Mission::Capture || mission == Mission::Enter
+		|| mission == Mission::Eaten;
 	const EventClass event(
 		pPlayer->ArrayIndex,
 		src,
@@ -276,6 +282,14 @@ const char* HarnessOrders::EnterReason(OrderResult result)
 {
 	if (result == OrderResult::Ok)
 		return "enter-queued";
+
+	return ResultReason(result);
+}
+
+const char* HarnessOrders::GrindReason(OrderResult result)
+{
+	if (result == OrderResult::Ok)
+		return "grind-queued";
 
 	return ResultReason(result);
 }
