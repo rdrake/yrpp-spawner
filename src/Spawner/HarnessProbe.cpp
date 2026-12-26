@@ -1099,6 +1099,79 @@ namespace
 							requestedFrame, frame);
 					}
 				}
+				else if (std::strcmp(buf, "attackmove") == 0 || std::strcmp(buf, "plan") == 0
+					|| std::strcmp(buf, "plan-connect") == 0 || std::strcmp(buf, "plan-delete") == 0
+					|| std::strcmp(buf, "plan-commit") == 0)
+				{
+					const char* verb = buf;
+					const bool attackMove = std::strcmp(verb, "attackmove") == 0;
+					const bool plan = std::strcmp(verb, "plan") == 0;
+					const bool connect = std::strcmp(verb, "plan-connect") == 0;
+					const bool del = std::strcmp(verb, "plan-delete") == 0;
+
+					char argBuf[64];
+					unsigned int uid = 0;
+					bool hasTarget = false;
+					unsigned int targetUid = 0;
+					bool hasCell = false;
+					int cellX = -1;
+					int cellY = -1;
+					const bool needsUid = attackMove || plan || connect;
+					bool argsOk = true;
+					if (needsUid)
+					{
+						argsOk = ReadKey(body, "uid", argBuf, sizeof(argBuf));
+						if (argsOk)
+							uid = static_cast<unsigned int>(std::strtoul(argBuf, nullptr, 10));
+					}
+					if (argsOk && (needsUid || del))
+					{
+						if (ReadKey(body, "target", argBuf, sizeof(argBuf)))
+						{
+							hasTarget = true;
+							targetUid = static_cast<unsigned int>(std::strtoul(argBuf, nullptr, 10));
+						}
+						else if (ReadKey(body, "x", argBuf, sizeof(argBuf)))
+						{
+							hasCell = true;
+							cellX = std::atoi(argBuf);
+							cellY = ReadKey(body, "y", argBuf, sizeof(argBuf)) ? std::atoi(argBuf) : -1;
+						}
+						argsOk = hasTarget || hasCell;
+					}
+
+					if (!argsOk)
+					{
+						char reason[40];
+						std::snprintf(reason, sizeof(reason), "missing-%s-args", verb);
+						acked = WriteAck(id, "rejected", reason, requestedFrame, frame);
+					}
+					else
+					{
+						OrderResult result;
+						if (attackMove)
+							result = hasTarget ? HarnessOrders::AttackMoveObject(uid, targetUid)
+								: HarnessOrders::AttackMoveCell(uid, cellX, cellY);
+						else if (plan)
+							result = hasTarget ? HarnessOrders::PlanObject(uid, targetUid)
+								: HarnessOrders::PlanCell(uid, cellX, cellY);
+						else if (connect)
+							result = hasTarget ? HarnessOrders::PlanConnectObject(uid, targetUid)
+								: HarnessOrders::PlanConnectCell(uid, cellX, cellY);
+						else if (del)
+							result = hasTarget ? HarnessOrders::PlanDeleteObject(targetUid)
+								: HarnessOrders::PlanDeleteCell(cellX, cellY);
+						else
+							result = HarnessOrders::PlanCommit();
+
+						char queued[40];
+						std::snprintf(queued, sizeof(queued), "%s-queued", verb);
+						acked = WriteAck(id,
+							result == OrderResult::Ok ? "executed" : "rejected",
+							result == OrderResult::Ok ? queued : HarnessOrders::ResultReason(result),
+							requestedFrame, frame);
+					}
+				}
 				else if (std::strcmp(buf, "reveal") == 0)
 				{
 					// MapClass::Reveal @ 0x00577D90 EARLY-OUTS when the current

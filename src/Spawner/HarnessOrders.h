@@ -69,6 +69,11 @@ enum class OrderResult
 	// would earn an `attack-queued` ack for an event the engine discards - the
 	// one overclaiming ack that is cheap to prevent from this side.
 	SelfTarget,
+	// `attackmove` only: the techno's CanAttackOnTheMove (vslot 304) is false,
+	// so the click would not promote Move/Attack to AttackMove.
+	CannotAttackMove,
+	// `plan-commit` only: planning mode (0xAC4CF4) is off, so 0x637A10 sends nothing.
+	NotPlanning,
 };
 
 // Phase 2: `spawn`, the harness's second state-mutating verb, and the first
@@ -284,6 +289,36 @@ public:
 	// in the TARGET slot (0x4D75DA on an object, 0x4D7E79 on a cell).
 	static OrderResult GuardObject(unsigned int uid, unsigned int targetUid);
 	static OrderResult GuardCell(unsigned int uid, int cellX, int cellY);
+
+	// `attackmove <uid> <target>` and `attackmove <uid> <x>,<y>`: the
+	// Control+Shift click. 0x0070F0B0 turns Action 5 into 0x3F and Action 1
+	// into 0x3E; FootClass's click arm (0x004D74E0) sends them to
+	// ClickedMission (0x006FFBE0) as Attack (object in TARGET) or Move (cell in
+	// DESTINATION), which promotes either to Mission::AttackMove when the
+	// techno's CanAttackOnTheMove holds, then queues the MegaMission through
+	// 0x00646E90. Refused, not demoted, when it does not hold.
+	static OrderResult AttackMoveObject(unsigned int uid, unsigned int targetUid);
+	static OrderResult AttackMoveCell(unsigned int uid, int cellX, int cellY);
+
+	// Waypoint (planning) mode, as the PlanningMode button drives it.
+	// `plan <uid> <x>,<y>` / `plan <uid> <target>`: enters the mode the way the
+	// button's press does (0x00731A50) when it is off, then queues what a click
+	// queues there (ClickedMission's planning arm, 0x006FFC1D): a MegaMission,
+	// Move with the cell in DESTINATION or Attack with the object in TARGET,
+	// PlanningState Adding (+0x1D = 1, 0x00637DD0).
+	static OrderResult PlanCell(unsigned int uid, int cellX, int cellY);
+	static OrderResult PlanObject(unsigned int uid, unsigned int targetUid);
+	// `plan-connect <uid> <x>,<y>|<target>`: PlanConnect (0x2A, 0x0063AD50):
+	// the techno, then the node's own target (0x0063B050 reads it).
+	static OrderResult PlanConnectCell(unsigned int uid, int cellX, int cellY);
+	static OrderResult PlanConnectObject(unsigned int uid, unsigned int targetUid);
+	// `plan-delete <x>,<y>|<target>`: PlanNodeDelete (0x2C, 0x00637D00), the
+	// node's own target in the single-target slot.
+	static OrderResult PlanDeleteCell(int cellX, int cellY);
+	static OrderResult PlanDeleteObject(unsigned int targetUid);
+	// `plan-commit`: the button's release, 0x00731A70 - PlanCommit (0x2B) from
+	// 0x00637A10, the mode cleared. NotPlanning when the mode is off.
+	static OrderResult PlanCommit();
 
 	static const char* ResultReason(SwResult result);
 
