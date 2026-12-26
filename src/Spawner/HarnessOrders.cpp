@@ -812,13 +812,13 @@ OrderResult HarnessOrders::GuardCell(unsigned int uid, int cellX, int cellY)
 namespace
 {
 	OrderResult QueueMega(HouseClass* pPlayer, TechnoClass* pTechno, Mission mission,
-		const TargetClass& target, const TargetClass& dest, PlanningOrderState planning, const char* what)
+		const TargetClass& target, const TargetClass& dest, bool planning, const char* what)
 	{
 		const TargetClass src { static_cast<AbstractClass*>(pTechno) };
 		const TargetClass none {};
 		EventClass event(pPlayer->ArrayIndex, src, mission, target, dest, none);
 		event.IsExecuted = false;
-		event.MegaMission.PlanningState = planning;
+		event.MegaMission.IsPlanningEvent = planning;
 
 		if (!EventClass::OutList.Add(event))
 		{
@@ -937,7 +937,7 @@ OrderResult HarnessOrders::AttackMoveObject(unsigned int uid, unsigned int targe
 		return OrderResult::CannotAttackMove;
 
 	return QueueMega(pPlayer, pTechno, Mission::AttackMove, target, TargetClass {},
-		PlanningOrderState::None, "attack-move");
+		false, "attack-move");
 }
 
 OrderResult HarnessOrders::AttackMoveCell(unsigned int uid, int cellX, int cellY)
@@ -957,7 +957,7 @@ OrderResult HarnessOrders::AttackMoveCell(unsigned int uid, int cellX, int cellY
 		return OrderResult::CannotAttackMove;
 
 	return QueueMega(pPlayer, pTechno, Mission::AttackMove, TargetClass {}, dest,
-		PlanningOrderState::None, "attack-move");
+		false, "attack-move");
 }
 
 OrderResult HarnessOrders::PlanCell(unsigned int uid, int cellX, int cellY)
@@ -977,7 +977,7 @@ OrderResult HarnessOrders::PlanCell(unsigned int uid, int cellX, int cellY)
 		PlanningButtonPress();
 
 	return QueueMega(pPlayer, pTechno, Mission::Move, TargetClass {}, dest,
-		PlanningOrderState::Adding, "plan");
+		true, "plan");
 }
 
 OrderResult HarnessOrders::PlanObject(unsigned int uid, unsigned int targetUid)
@@ -997,7 +997,7 @@ OrderResult HarnessOrders::PlanObject(unsigned int uid, unsigned int targetUid)
 		PlanningButtonPress();
 
 	return QueueMega(pPlayer, pTechno, Mission::Attack, target, TargetClass {},
-		PlanningOrderState::Adding, "plan");
+		true, "plan");
 }
 
 OrderResult HarnessOrders::PlanConnectCell(unsigned int uid, int cellX, int cellY)
