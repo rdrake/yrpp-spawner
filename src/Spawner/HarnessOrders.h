@@ -279,6 +279,12 @@ public:
 	// `guard <uid>`: a MegaMission with Mission::Guard and nothing else.
 	static OrderResult Guard(unsigned int uid);
 
+	// `guard <uid> <target>` and `guard <uid> <x>,<y>`: the Control and Alt
+	// click, a MegaMission with Mission::Area_Guard and the object or the cell
+	// in the TARGET slot (0x4D75DA on an object, 0x4D7E79 on a cell).
+	static OrderResult GuardObject(unsigned int uid, unsigned int targetUid);
+	static OrderResult GuardCell(unsigned int uid, int cellX, int cellY);
+
 	static const char* ResultReason(SwResult result);
 
 	// Ack `reason` token for a result. Never contains a space - the host parses
