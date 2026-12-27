@@ -1172,6 +1172,91 @@ namespace
 							requestedFrame, frame);
 					}
 				}
+				else if (std::strcmp(buf, "select") == 0)
+				{
+					// Direct, like damage: the selection is changed in this
+					// hook, and `selected=K-of-N` counts the Select calls that
+					// returned true.
+					char listBuf[16 * HarnessOrders::MaxSelect];
+					unsigned int uids[HarnessOrders::MaxSelect];
+					int count = 0;
+					bool argsOk = ReadKey(body, "uids", listBuf, sizeof(listBuf));
+					if (argsOk)
+					{
+						const char* p = listBuf;
+						while (argsOk && *p)
+						{
+							char* end = nullptr;
+							const unsigned long uid = std::strtoul(p, &end, 10);
+							if (end == p || count == HarnessOrders::MaxSelect)
+							{
+								argsOk = false;
+								break;
+							}
+							uids[count++] = static_cast<unsigned int>(uid);
+							p = end;
+							if (*p == ',')
+								++p;
+							else if (*p)
+								argsOk = false;
+						}
+						argsOk = argsOk && count > 0;
+					}
+
+					if (!argsOk)
+					{
+						acked = WriteAck(id, "rejected", "missing-select-args", requestedFrame, frame);
+					}
+					else
+					{
+						int selected = 0;
+						const OrderResult result = HarnessOrders::Select(uids, count, &selected);
+						if (result == OrderResult::Ok)
+						{
+							char reason[40];
+							std::snprintf(reason, sizeof(reason), "selected=%d-of-%d", selected, count);
+							acked = WriteAck(id, "executed", reason, requestedFrame, frame);
+						}
+						else
+						{
+							acked = WriteAck(id, "rejected",
+								HarnessOrders::ResultReason(result), requestedFrame, frame);
+						}
+					}
+				}
+				else if (std::strcmp(buf, "team") == 0 || std::strcmp(buf, "team-select") == 0
+					|| std::strcmp(buf, "team-add") == 0)
+				{
+					// Direct: the key's own command body runs in this hook.
+					const char* verb = buf;
+					char argBuf[16];
+					if (!ReadKey(body, "n", argBuf, sizeof(argBuf)))
+					{
+						char reason[40];
+						std::snprintf(reason, sizeof(reason), "missing-%s-args", verb);
+						acked = WriteAck(id, "rejected", reason, requestedFrame, frame);
+					}
+					else
+					{
+						char* end = nullptr;
+						const long team = std::strtol(argBuf, &end, 10);
+						const int n = (end == argBuf || *end) ? 0 : static_cast<int>(team);
+						OrderResult result;
+						if (std::strcmp(verb, "team") == 0)
+							result = HarnessOrders::TeamCreate(n);
+						else if (std::strcmp(verb, "team-select") == 0)
+							result = HarnessOrders::TeamSelect(n);
+						else
+							result = HarnessOrders::TeamAdd(n);
+
+						char done[40];
+						std::snprintf(done, sizeof(done), "%s=%d", verb, n);
+						acked = WriteAck(id,
+							result == OrderResult::Ok ? "executed" : "rejected",
+							result == OrderResult::Ok ? done : HarnessOrders::ResultReason(result),
+							requestedFrame, frame);
+					}
+				}
 				else if (std::strcmp(buf, "reveal") == 0)
 				{
 					// MapClass::Reveal @ 0x00577D90 EARLY-OUTS when the current

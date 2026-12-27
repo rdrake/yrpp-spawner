@@ -74,6 +74,19 @@ enum class OrderResult
 	CannotAttackMove,
 	// `plan-commit` only: planning mode (0xAC4CF4) is off, so 0x637A10 sends nothing.
 	NotPlanning,
+	// `select` only: a uid that names no live techno. Checked for every uid
+	// before the selection is touched, so a refusal changes nothing.
+	NoObject,
+	// `select` only: a techno the local player (HouseClass::CurrentPlayer) does
+	// not own.
+	NotLocal,
+	// `select` only: CanBeSelected (vslot 78) is false, the click's own guard
+	// at 0x4ABDF5 before it clears and selects.
+	NotSelectable,
+	// `select` only: no uid, more than MaxSelect, or one uid twice.
+	BadSelectList,
+	// `team`, `team-select`, `team-add`: the number is not 1..10.
+	BadTeam,
 };
 
 // Phase 2: `spawn`, the harness's second state-mutating verb, and the first
@@ -319,6 +332,34 @@ public:
 	// `plan-commit`: the button's release, 0x00731A70 - PlanCommit (0x2B) from
 	// 0x00637A10, the mode cleared. NotPlanning when the mode is off.
 	static OrderResult PlanCommit();
+
+	// `select <uid> [<uid>...]`: NOT an event. What a plain left click on an
+	// own unit does in MouseClass's button-up handler (0x004AB9B0): clear the
+	// selection with MapClass::UnselectAll (0x0048DC90, the call at 0x004ABE4A),
+	// then Select (vslot 83, TechnoClass::Select 0x006FBFA0, the call at
+	// 0x004ABE72); every further uid is the Select a Shift click adds
+	// (0x004ABDBA, no clear). `*selected` receives how many Select calls
+	// returned true, the measurement for the ack.
+	static constexpr int MaxSelect = 64;
+	static OrderResult Select(const unsigned int* uids, int count, int* selected);
+
+	// The team keys, as their CommandClass objects run them: each Execute
+	// (vslot 8) loads the command's team number from +4 into ECX and calls
+	// the body. The numbers are 1..10 (the registration code from 0x00533140
+	// stores 1..5 inline and 6..10 through the constructor 0x00535C00), and
+	// the bodies compare Group (+0x214) with team - 1.
+	// `team <n>`: Ctrl+digit, CreateTeamCommandClass (0x00535CC0) ->
+	// 0x00731060. Every techno of the player's in group n-1 leaves it; every
+	// selected one joins it.
+	static OrderResult TeamCreate(int team);
+	// `team-select <n>`: the digit, SelectTeamCommandClass (0x00536080) ->
+	// 0x007311C0. Clears the selection (0x006DA740) and selects the player's
+	// technos in group n-1; a repeat within 800 ms of real time with the
+	// selection already exactly the team centres on it instead (0x007313A0).
+	static OrderResult TeamSelect(int team);
+	// `team-add <n>`: Shift+digit, AddTeamCommandClass (0x00536170) ->
+	// 0x007314C0. Selects the team's members without clearing.
+	static OrderResult TeamAdd(int team);
 
 	static const char* ResultReason(SwResult result);
 
