@@ -131,6 +131,11 @@ const char* HarnessOrders::ResultReason(OrderResult result)
 	case OrderResult::SelfTarget:      return "self-target";
 	case OrderResult::CannotAttackMove: return "cannot-attack-move";
 	case OrderResult::NotPlanning:     return "not-planning";
+	case OrderResult::NoObject:        return "no-object";
+	case OrderResult::NotLocal:        return "not-local";
+	case OrderResult::NotSelectable:   return "not-selectable";
+	case OrderResult::BadSelectList:   return "bad-select-list";
+	case OrderResult::BadTeam:         return "bad-team";
 	}
 	return "unknown";
 }
@@ -1075,6 +1080,89 @@ OrderResult HarnessOrders::PlanCommit()
 
 	PlanningButtonRelease();
 	return OrderResult::Ok;
+}
+
+OrderResult HarnessOrders::Select(const unsigned int* uids, int count, int* selected)
+{
+	*selected = 0;
+
+	HouseClass* pPlayer = nullptr;
+	OrderResult result = Front(&pPlayer, nullptr, nullptr);
+	if (result != OrderResult::Ok)
+		return result;
+
+	if (count < 1 || count > MaxSelect)
+		return OrderResult::BadSelectList;
+
+	TechnoClass* technos[MaxSelect];
+	for (int i = 0; i < count; ++i)
+	{
+		for (int j = 0; j < i; ++j)
+		{
+			if (uids[j] == uids[i])
+				return OrderResult::BadSelectList;
+		}
+
+		TechnoClass* pTechno = ResolveLive(uids[i]);
+		if (!pTechno)
+			return OrderResult::NoObject;
+		if (pTechno->Owner != pPlayer)
+			return OrderResult::NotLocal;
+		if (!pTechno->CanBeSelected())
+			return OrderResult::NotSelectable;
+
+		technos[i] = pTechno;
+	}
+
+	MapClass::UnselectAll();
+	for (int i = 0; i < count; ++i)
+	{
+		if (technos[i]->Select())
+			++*selected;
+	}
+
+	return OrderResult::Ok;
+}
+
+namespace
+{
+	OrderResult TeamFront(int team)
+	{
+		HouseClass* pPlayer = nullptr;
+		const OrderResult result = Front(&pPlayer, nullptr, nullptr);
+		if (result != OrderResult::Ok)
+			return result;
+
+		if (team < 1 || team > 10)
+			return OrderResult::BadTeam;
+
+		return OrderResult::Ok;
+	}
+
+	OrderResult RunTeamCommand(int team, unsigned int body)
+	{
+		const OrderResult result = TeamFront(team);
+		if (result != OrderResult::Ok)
+			return result;
+
+		reinterpret_cast<void(__fastcall*)(int)>(body)(team);
+		return OrderResult::Ok;
+	}
+}
+
+OrderResult HarnessOrders::TeamCreate(int team)
+{
+	return RunTeamCommand(team, 0x731060);
+}
+
+OrderResult HarnessOrders::TeamSelect(int team)
+{
+	return RunTeamCommand(team, 0x7311C0);
+}
+
+OrderResult HarnessOrders::TeamAdd(int team)
+{
+	return RunTeamCommand(team, 0x7314C0);
 }
 
 OrderResult HarnessOrders::Guard(unsigned int uid)
